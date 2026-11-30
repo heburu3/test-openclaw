@@ -13,6 +13,7 @@ spec.json:
       "bg": "photo.jpg",              # фото, видео (.mp4/.mov) или null = тёмно-серый фон
       "focus": [0.5, 0.4],            # центр кропа фото до 9:16 (доли ширины/высоты)
       "from": 0.5, "dur": 5,          # для видео: откуда и сколько секунд
+      "loop": true,                   # короткий ролик (до 3 с) крутится по кругу, пока не наберётся dur
       "blocks": [                     # стопки плашек
         {"y": 0.17, "plates": [
           {"text": "два города из трёх —\\nпочти бесплатно", "size": 66},
@@ -528,6 +529,11 @@ def render_frame(fr, out):
         return ov_path
     path = os.path.join(out, f"{name}.mp4")
     cmd = [ff, "-y", "-loglevel", "error"]
+    if fr.get("loop"):
+        if not fr.get("dur"):
+            warnings.append(f"{name}: для loop нужен dur (сколько секунд выдать)")
+        else:
+            cmd += ["-stream_loop", "-1"]
     if fr.get("from"):
         cmd += ["-ss", str(fr["from"])]
     if fr.get("dur"):
