@@ -202,7 +202,10 @@ h1 .name { color: var(--mandarin); }
   animation: glow 2.4s ease-in-out infinite;
 }
 @keyframes glow { 50% { box-shadow: inset 0 0 0 2px var(--mandarin), 0 0 0 8px rgba(255, 139, 45, .10), 0 8px 30px rgba(255, 139, 45, .5); } }
-.door:not(.locked):not(.done):hover .leaf { transform: rotateY(-14deg); }
+.door:not(.locked):not(.done):not(.ajar):hover .leaf { transform: rotateY(-14deg); }
+.door.ajar .leaf { transform: rotateY(-42deg); }
+.gift-dot.todo { background: var(--gold); }
+.chip.warn { max-width: 100%; border-color: var(--gold); color: var(--frost); background: rgba(234, 195, 108, .14); line-height: 1.35; }
 .door.done .leaf { transform: rotateY(-72deg); box-shadow: 0 6px 16px rgba(0, 0, 0, .25); }
 .door.opening .leaf { transform: rotateY(-100deg); }
 .door.nope { animation: nope .45s; }
@@ -632,10 +635,12 @@ let preview = location.hash === '#preview';
 const storeKey = () => preview ? 'advent-ilona-preview' : 'advent-ilona';
 let state = load();
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(storeKey())); if (s && s.done) return s; } catch (e) {}
-  return { done: {}, data: {} };
+  try { const s = JSON.parse(localStorage.getItem(storeKey())); if (s && s.done) { s.data = s.data || {}; s.opened = s.opened || {}; return s; } } catch (e) {}
+  return { done: {}, data: {}, opened: {} };
 }
 function save() { try { localStorage.setItem(storeKey(), JSON.stringify(state)); } catch (e) {} }
+const STORAGE_OK = (() => { try { const k = '__advent_test'; localStorage.setItem(k, '1'); const ok = localStorage.getItem(k) === '1'; localStorage.removeItem(k); return ok; } catch (e) { return false; } })();
+const IN_APP = /KAKAOTALK|Instagram|FBAN|FBAV|Line\/|NAVER|DaumApps|everytimeApp/i.test(navigator.userAgent || '');
 
 function now() { return new Date(); }
 function isOpen(d) { return preview || now() >= new Date(CONFIG.year, 11, d); }
@@ -645,6 +650,8 @@ const collected = () => Object.keys(state.done).filter(d => +d <= LETTERS.length
 /* ——— шапка ——— */
 function renderStatus() {
   const box = $('#status'); box.textContent = '';
+  if (!preview && IN_APP) box.append(h('span', { class: 'chip warn' }, 'Календарь открыт внутри приложения, здесь прогресс может стереться. Открой ссылку в Safari или Chrome: в KakaoTalk нажми ⋯ и выбери «Safari로 열기» или «다른 브라우저로 열기».'));
+  else if (!preview && !STORAGE_OK) box.append(h('span', { class: 'chip warn' }, 'Этот браузер не сохраняет прогресс. Открой ссылку в обычной вкладке Safari или Chrome, не в режиме инкогнито.'));
   const n = now();
   const ny = new Date(CONFIG.year + 1, 0, 1);
   const first = new Date(CONFIG.year, 11, 1);
@@ -699,16 +706,17 @@ function renderGrid() {
   const grid = $('#grid'); grid.textContent = '';
   const t = todayNum();
   for (const d of ORDER) {
-    const open = isOpen(d), done = !!state.done[d];
+    const open = isOpen(d), done = !!state.done[d], ajar = open && !done && !!(state.opened || {})[d];
     const v = 'v' + (((d * 7) % 4) + 1);
-    const cls = ['door', v, SIZE[d] || '', open ? '' : 'locked', done ? 'done' : '', (!done && open && d === t) ? 'today' : ''].filter(Boolean).join(' ');
+    const cls = ['door', v, SIZE[d] || '', open ? '' : 'locked', done ? 'done' : '', ajar ? 'ajar' : '', (!done && open && d === t) ? 'today' : ''].filter(Boolean).join(' ');
     const letter = letterOf(d);
-    const label = `${d} декабря` + (done ? ', открыто' : open ? ', можно открыть' : ', пока закрыто');
+    const label = `${d} декабря` + (done ? ', открыто' : ajar ? ', открыто, задание ещё не выполнено' : open ? ', можно открыть' : ', пока закрыто');
     const btn = h('button', { class: cls, type: 'button', 'data-day': d, 'aria-label': label });
     const inside = h('span', { class: 'inside' },
       done ? h('span', { class: 'il' }, d === 31 ? '★' : letter) : h('span', { class: 'iq' }, '?'),
       h('span', { class: 'id' }, `${d} дек`),
-      (done && d < 31 && !(state.data.found || {})[d]) ? h('span', { class: 'gift-dot', title: 'Подарок ещё не найден' }, 'ищи подарок') : null);
+      (done && d < 31 && !(state.data.found || {})[d]) ? h('span', { class: 'gift-dot', title: 'Подарок ещё не найден' }, 'ищи подарок') : null,
+      ajar ? h('span', { class: 'gift-dot todo' }, 'ждёт задание') : null);
     const leaf = h('span', { class: 'leaf' }, h('span', { class: 'num' }, String(d)), h('span', { class: 'knob' }));
     if (d === 31) leaf.prepend(h('span', { class: 'big-label' }, 'Новогодняя ночь'));
     if (!open) leaf.insertAdjacentHTML('beforeend', LOCK_SVG);
@@ -725,6 +733,7 @@ function onDoor(d, btn) {
     return;
   }
   if (state.done[d]) { openSheet(d); return; }
+  if (!(state.opened || {})[d]) { state.opened = { ...(state.opened || {}), [d]: true }; save(); }
   btn.classList.add('opening');
   setTimeout(() => openSheet(d), reduced ? 0 : 420);
 }
@@ -740,7 +749,9 @@ const TYPE_NAME = { write: 'Записка', riddle: 'Загадка', snow: 'И
 let cleanup = [];
 let freshAfterClose = -1;
 
+let curDay = 0;
 function openSheet(d) {
+  curDay = d;
   const day = DAYS[d - 1];
   const box = $('#sheet-in'); box.textContent = '';
   cleanup.forEach(f => f()); cleanup = [];
@@ -761,6 +772,8 @@ function openSheet(d) {
 
 $('#sheet').addEventListener('close', () => {
   cleanup.forEach(f => f()); cleanup = [];
+  if (curDay && curDay < 31 && !state.done[curDay]) toast('Окошко засчитается, когда выполнишь задание. Буква и подсказка к подарку появятся после этого.');
+  curDay = 0;
   renderGrid(); renderStatus(); renderBoard(freshAfterClose); freshAfterClose = -1;
 });
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
