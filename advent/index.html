@@ -1159,7 +1159,18 @@ function setPreview(on) {
 }
 addEventListener('hashchange', () => { if ((location.hash === '#preview') !== preview) setPreview(location.hash === '#preview'); });
 
-function renderAll() { renderStatus(); renderBoard(); renderGrid(); }
+// Прошедшие дни считаются пройденными, даже если браузер стёр сохранённый прогресс.
+function autoFill() {
+  if (preview) return;
+  const n = now(); let changed = false;
+  state.data = state.data || {};
+  for (let d = 1; d <= LETTERS.length; d++) {
+    if (n >= new Date(CONFIG.year, 11, d + 1) && !state.done[d]) { state.done[d] = true; changed = true; }
+    if (n >= new Date(CONFIG.year, 11, d + 2)) { state.data.found = state.data.found || {}; if (!state.data.found[d]) { state.data.found[d] = true; changed = true; } }
+  }
+  if (changed) save();
+}
+function renderAll() { autoFill(); renderStatus(); renderBoard(); renderGrid(); }
 renderAll();
 // в полночь новое окошко
 setInterval(() => { const t = todayNum(); if (t !== renderAll._t) { renderAll._t = t; renderAll(); } }, 60000);
