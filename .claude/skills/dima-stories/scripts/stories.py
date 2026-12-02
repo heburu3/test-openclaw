@@ -13,6 +13,7 @@ spec.json:
       "bg": "photo.jpg",              # фото, видео (.mp4/.mov) или null = тёмно-серый фон
       "focus": [0.5, 0.4],            # центр кропа фото до 9:16 (доли ширины/высоты)
       "from": 0.5, "dur": 5,          # для видео: откуда и сколько секунд
+      "audio": true,                  # оставить звук (Дима говорит в камеру); по умолчанию видео без звука
       "loop": true,                   # короткий ролик (до 3 с) крутится по кругу, пока не наберётся dur
       "blocks": [                     # стопки плашек
         {"y": 0.17, "plates": [
@@ -22,7 +23,7 @@ spec.json:
         {"x": 300, "y": 560, "rotate": -5, "plates": [{"text": "Пусан · 179", "size": 42}]}
       ],
       "shots":  [{"img": "screen.png", "x": 540, "y": 1000, "w": 600, "rotate": -2,
-                  "crop": [0.18, 0.93], "frame": true}],
+                  "crop": [0.18, 0.93], "cropx": [0, 0.6], "frame": true}],   # crop — по высоте, cropx — по ширине
       "arrows": [{"x": 540, "y": 1300, "w": 260}],
       "ovals":  [{"x": 700, "y": 900, "w": 200, "h": 90, "color": "red"}],
       "cards":  [{"y": 0.5, "text": "**Формат:** 10 серий\\n**Цена:** ~~6 000₽~~ 2 990₽", "size": 44}],
@@ -245,14 +246,15 @@ def render_shot(s, where):
     """Скрин в рамке телефона, повёрнут, с тенью."""
     img = ImageOps.exif_transpose(Image.open(s["img"])).convert("RGBA")
     c0, c1 = s.get("crop", [0, 1])
-    img = img.crop((0, int(img.height * c0), img.width, int(img.height * c1)))
+    x0, x1 = s.get("cropx", [0, 1])
+    img = img.crop((int(img.width * x0), int(img.height * c0), int(img.width * x1), int(img.height * c1)))
     w = int(s.get("w", 600))
     framed = s.get("frame", True)
     border = int(w * 0.025) if framed else 0
     iw = w - 2 * border
     img = img.resize((iw, max(1, int(img.height * iw / img.width))), Image.LANCZOS)
     h = img.height + 2 * border
-    full = c0 == 0 and c1 == 1
+    full = c0 == 0 and c1 == 1 and x0 == 0 and x1 == 1
     radius = int(w * (0.11 if full and framed else 0.05))
     card = Image.new("RGBA", (w, h), (17, 17, 17, 255))
     card.alpha_composite(img, (border, border))
@@ -540,7 +542,8 @@ def render_frame(fr, out):
         cmd += ["-t", str(fr["dur"])]
     cmd += ["-i", bg, "-i", ov_path, "-filter_complex",
             f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v];[v][1:v]overlay=0:0,format=yuv420p",
-            "-an", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-movflags", "+faststart", path]
+            *(["-c:a", "aac", "-b:a", "128k"] if fr.get("audio") else ["-an"]),
+            "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-movflags", "+faststart", path]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         warnings.append(f"{name}: ffmpeg не собрал видео ({r.stderr.strip()[-200:]}); отдан слой текста {ov_path}")
